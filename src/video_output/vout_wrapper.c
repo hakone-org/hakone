@@ -49,6 +49,21 @@ static void VoutViewpointMoved(void *sys, const vlc_viewpoint_t *vp)
     var_SetAddress(vout, "viewpoint-moved", (void*)vp);
 }
 
+static bool vout_ListHasShortcut(const char *list, const char *shortcut)
+{
+    size_t shortcut_len = strlen(shortcut);
+
+    while (*list != '\0') {
+        size_t len = strcspn(list, ",");
+        if (len == shortcut_len
+         && strncasecmp(list, shortcut, shortcut_len) == 0)
+            return true;
+        list += len;
+        list += strspn(list, ",");
+    }
+    return false;
+}
+
 /*****************************************************************************
  *
  *****************************************************************************/
@@ -73,6 +88,20 @@ vout_display_t *vout_OpenWrapper(vout_thread_t *vout,
         modlist = "splitter,none";
 
     vd = vout_display_New(VLC_OBJECT(vout), fmt, vctx, cfg, modlist, &owner);
+
+    /* A saved output list may name modules missing from this build, or an
+     * X11 output inherited from an older VLC configuration on Wayland.
+     * Fall back to automatic selection rather than leave playback without
+     * video, unless video was explicitly disabled or already automatic. */
+    if (vd == NULL && splitter_name == NULL && modlist[0] != '\0'
+     && !vout_ListHasShortcut(modlist, "any")
+     && !vout_ListHasShortcut(modlist, "none"))
+    {
+        msg_Warn(vout, "video output \"%s\" unavailable, falling back to automatic",
+                 modlist);
+        vd = vout_display_New(VLC_OBJECT(vout), fmt, vctx, cfg, "any", &owner);
+    }
+
     free(modlistbuf);
 
     if (vd == NULL)
